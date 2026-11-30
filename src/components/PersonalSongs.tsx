@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { ChordPalette } from './reader/ChordPalette';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { SongDetail } from '../db/Database';
+import type { SongDetail, SongIndex } from '../db/Database';
 import { db } from '../db/Database';
 import { useWorkflowStore } from '../store/workflowStore';
 import { SearchBar } from './shared/SearchBar';
@@ -12,6 +12,7 @@ import { formatSongTitle, songMatchesLanguageFilter, getLanguagePriority } from 
 import { generateUUID } from '../utils/uuid';
 import { LANGUAGES, GENRES } from '../utils/Genres';
 import { formatKeyDisplay, KEY_ROOT_OPTIONS, type KeyQuality } from '../utils/KeyUtils';
+import { PersonalSearchEngine } from '../utils/PersonalSearchEngine';
 
 interface PersonalSongsProps {
   isAddingSong?: boolean;
@@ -134,6 +135,11 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
 
   // Load personal songs from IndexedDB
   const personalSongs = useLiveQuery(() => db.personalSongs.toArray()) || [];
+
+  // Index personal songs for search whenever the list changes
+  useEffect(() => {
+    void PersonalSearchEngine.indexPersonalSongs(personalSongs);
+  }, [personalSongs]);
 
   const handleAddPersonalSong = async () => {
     setIsAdding(true);
@@ -477,45 +483,62 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
     );
   }
 
-  // Filter and sort songs for list view
-  let visibleSongs = [...personalSongs];
-  
-  if (selectedLanguage !== 'All') {
-    visibleSongs = visibleSongs.filter(song =>
-      songMatchesLanguageFilter(song.language, selectedLanguage)
-    );
-  }
+  // Transform personal songs to SongIndex format
+  const personalSongIndices: SongIndex[] = useMemo(() => {
+    return personalSongs.map((song) => ({
+      id: song.id,
+      songNumber: song.songNumber || 0,
+      title: song.title,
+      artist: song.artist,
+      language: song.language,
+      originalKey: song.originalKey,
+      hashtags: song.hashtags,
+      searchTokens: song.title.toLowerCase(),
+      isPersonal: true,
+      genres: song.genres,
+    }));
+  }, [personalSongs]);
 
-  if (selectedGenres.length > 0) {
-    visibleSongs = visibleSongs.filter(song => {
-      const genres = song.genres || [];
-      return genres.some(g => selectedGenres.includes(g));
-    });
-  }
+  // Filter songs by language and genre
+  const filteredSongs = useMemo(() => {
+    let list = personalSongIndices;
 
-  if (search.trim()) {
-    const searchLower = search.toLowerCase();
-    visibleSongs = visibleSongs.filter(song =>
-      song.title.toLowerCase().includes(searchLower) ||
-      (song.chords && song.chords.toLowerCase().includes(searchLower))
-    );
-  }
+    if (selectedLanguage !== 'All') {
+      list = list.filter((song) =>
+        songMatchesLanguageFilter(song.language, selectedLanguage)
+      );
+    }
 
-  if (sortBy === 'title') {
-    visibleSongs.sort((a, b) =>
-      formatSongTitle(a.title).localeCompare(formatSongTitle(b.title), 'en', {
-        sensitivity: 'base',
-        numeric: true
-      })
-    );
-  } else {
-    visibleSongs.sort((a, b) => {
-      if (a.songNumber !== b.songNumber) {
-        return a.songNumber - b.songNumber;
-      }
-      return getLanguagePriority(a.language) - getLanguagePriority(b.language);
-    });
-  }
+    if (selectedGenres.length > 0) {
+      list = list.filter((song) => {
+        const genres = song.genres || [];
+        return genres.some((g) => selectedGenres.includes(g));
+      });
+    }
+
+    return list;
+  }, [personalSongIndices, selectedLanguage, selectedGenres]);
+
+  // Sort visible songs for default list view
+  const visibleSongs = useMemo(() => {
+    const list = [...filteredSongs];
+    if (sortBy === 'title') {
+      list.sort((a, b) =>
+        formatSongTitle(a.title).localeCompare(formatSongTitle(b.title), 'en', {
+          sensitivity: 'base',
+          numeric: true
+        })
+      );
+    } else {
+      list.sort((a, b) => {
+        if (a.songNumber !== b.songNumber) {
+          return a.songNumber - b.songNumber;
+        }
+        return getLanguagePriority(a.language) - getLanguagePriority(b.language);
+      });
+    }
+    return list;
+  }, [filteredSongs, sortBy]);
 
   return (
     <div className="w-full">
@@ -568,40 +591,85 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
         </div>
       </div>
 
-      {/* Personal Songs List */}
-      <div className="flex flex-col pb-32">
-        {personalSongs.length === 0 ? (
-          <div className="p-10 text-center text-slate-500 font-medium text-sm">
-            No personal songs yet. Create your first one!
-          </div>
-        ) : visibleSongs.length === 0 ? (
-          <div className="p-10 text-center text-slate-500 font-medium text-sm">
-            No personal songs match your search.
-          </div>
-        ) : (
-          visibleSongs.map((song) => (
-            <div key={song.id}>
-              <SongRow
-                song={{
-                  id: song.id,
-                  songNumber: song.songNumber,
-                  title: song.title,
-                  artist: song.artist,
-                  language: song.language,
-                  originalKey: song.originalKey,
-                  hashtags: song.hashtags,
-                  searchTokens: song.title.toLowerCase(),
-                  isPersonal: true,
-                }}
-                onSelect={(id) => openSong(id, 'personal')}
-                isActive={song.id === activeSongId}
-                hideNumber
-                titleOnly
-              />
+      {/* Search results or Regular Song List */}
+      {search.trim().length > 0 ? (
+        <PersonalSearchResults
+          query={search}
+          songs={filteredSongs}
+          activeSongId={activeSongId}
+          onSelectSong={(id) => openSong(id, 'personal')}
+        />
+      ) : (
+        <div className="flex flex-col pb-32">
+          {personalSongs.length === 0 ? (
+            <div className="p-10 text-center text-slate-500 font-medium text-sm">
+              No personal songs yet. Create your first one!
             </div>
-          ))
-        )}
+          ) : visibleSongs.length === 0 ? (
+            <div className="p-10 text-center text-slate-500 font-medium text-sm">
+              No personal songs match your filters.
+            </div>
+          ) : (
+            visibleSongs.map((song) => (
+              <div key={song.id}>
+                <SongRow
+                  song={song}
+                  onSelect={(id) => openSong(id, 'personal')}
+                  isActive={song.id === activeSongId}
+                  hideNumber
+                  titleOnly
+                />
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface PersonalSearchResultsProps {
+  query: string;
+  songs: SongIndex[];
+  activeSongId: number | null;
+  onSelectSong: (id: number) => void;
+}
+
+function PersonalSearchResults({ query, songs, activeSongId, onSelectSong }: PersonalSearchResultsProps) {
+  const results = useMemo(() => {
+    try {
+      return PersonalSearchEngine.searchWithLimit(songs, query, 100);
+    } catch (err) {
+      console.warn('[PersonalSearch] Search error suppressed:', err);
+      return [];
+    }
+  }, [query, songs]);
+
+  return (
+    <div className="flex flex-col pb-32">
+      <div className="px-4 pt-3 pb-2">
+        <div className="text-sm font-semibold text-slate-700">Search Results</div>
+        <div className="text-xs text-slate-500">
+          {results.length} song{results.length === 1 ? '' : 's'} found
+          {results.some((r) => r.matchType === 'lyrics') && (
+            <span className="text-blue-600 ml-1">· searching titles and lyrics</span>
+          )}
+        </div>
       </div>
+      {results.length === 0 ? (
+        <div className="p-10 text-center text-slate-400 text-sm">No results found</div>
+      ) : (
+        results.map((song) => (
+          <SongRow
+            key={song.id}
+            song={song}
+            onSelect={onSelectSong}
+            isActive={song.id === activeSongId}
+            hideNumber
+            titleOnly
+          />
+        ))
+      )}
     </div>
   );
 }
