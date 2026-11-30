@@ -145,7 +145,7 @@ function computeRankingScore(
     return { score: 100000 + miniSearchScore, tier: 3, reason: 'Substring match' };
   }
   
-  return { score: miniSearchScore, tier: 4, reason: 'MiniSearch score only' };
+  return { score: miniSearchScore, tier: 5, reason: 'MiniSearch score only' };
 }
 
 /**
@@ -240,12 +240,13 @@ export class SearchRanker {
         let reason: string;
         
         if (hasExactPhrase && queryWordCount >= 2) {
-          // Exact contiguous phrase found — rank below title tiers but above partial lyrics
+          // Exact contiguous phrase found — ranks above weak title candidates (Tier 5)
+          // but below strong title matches (Tiers 1–3)
           lyricsScore = 50000 + candidate.score;
-          tier = 5;
+          tier = 4;
           reason = 'Exact lyrics phrase match';
         } else {
-          // Lyrics-only matches get lower priority scores (below all title tiers)
+          // Partial / single-word lyrics matches — lowest priority
           lyricsScore = 25000 + candidate.score;
           tier = 6;
           reason = 'Lyrics match';
