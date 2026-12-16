@@ -8,7 +8,7 @@ import { SearchBar } from './shared/SearchBar';
 import { FilterTabs } from './shared/FilterTabs';
 import { SortSelector } from './shared/SortSelector';
 import { SongRow } from './shared/SongRow';
-import { formatSongTitle, songMatchesLanguageFilter, getLanguagePriority } from '../utils/SongFormatter';
+import { formatSongTitle, songMatchesLanguageFilter, compareSongsByLanguageAndNumber } from '../utils/SongFormatter';
 import { generateUUID } from '../utils/uuid';
 import { LANGUAGES, GENRES } from '../utils/Genres';
 import { formatKeyDisplay, KEY_ROOT_OPTIONS, type KeyQuality } from '../utils/KeyUtils';
@@ -530,12 +530,7 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
         })
       );
     } else {
-      list.sort((a, b) => {
-        if (a.songNumber !== b.songNumber) {
-          return a.songNumber - b.songNumber;
-        }
-        return getLanguagePriority(a.language) - getLanguagePriority(b.language);
-      });
+      list.sort(compareSongsByLanguageAndNumber);
     }
     return list;
   }, [filteredSongs, sortBy]);

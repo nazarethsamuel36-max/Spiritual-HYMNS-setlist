@@ -83,7 +83,7 @@ export const useWorkflowStore = create<WorkflowStore>((set) => ({
   mobileActivePane: 'sidebar',
   showSettings: false,
   showContextRail: false,
-  libraryLanguage: 'English',
+  libraryLanguage: 'All',
   isAdminAuthenticated: false,
   fontSize: getSavedFontSize(),
   librarySearchActive: false,

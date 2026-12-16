@@ -192,11 +192,25 @@ export function songMatchesLanguageFilter(
 export function getLanguagePriority(lang: string | undefined): number {
   if (!lang) return 99;
   const l = lang.toLowerCase();
-  if (l === 'marathi') return 1;
+  if (l === 'english') return 1;
   if (l === 'hindi') return 2;
-  if (l === 'english') return 3;
+  if (l === 'marathi') return 3;
   if (l === 'konkani') return 4;
-  return 5;
+  if (l === 'bengali') return 5;
+  return 6;
+}
+
+/**
+ * Sort songs by language priority (English, Hindi, Marathi, Konkani, Bengali)
+ * and then by songNumber ascending within each language.
+ */
+export function compareSongsByLanguageAndNumber(
+  a: { language?: string; songNumber: number },
+  b: { language?: string; songNumber: number }
+): number {
+  const langDiff = getLanguagePriority(a.language) - getLanguagePriority(b.language);
+  if (langDiff !== 0) return langDiff;
+  return a.songNumber - b.songNumber;
 }
 
 export function formatKey(key: string | undefined): string {

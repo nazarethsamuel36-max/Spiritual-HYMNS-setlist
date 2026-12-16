@@ -10,7 +10,7 @@ import { LANGUAGES } from '../utils/Genres';
 import { SortSelector } from './shared/SortSelector';
 import { SongRow } from './shared/SongRow';
 import { VisibilitySwitch } from './shared/VisibilitySwitch';
-import { formatSongTitle, songMatchesLanguageFilter, getLanguagePriority } from '../utils/SongFormatter';
+import { formatSongTitle, songMatchesLanguageFilter, compareSongsByLanguageAndNumber } from '../utils/SongFormatter';
 import { formatKeyDisplay, KEY_ROOT_OPTIONS, type KeyQuality } from '../utils/KeyUtils';
 import { createAdminSong } from '../services/DeviceAuthService';
 
@@ -469,12 +469,7 @@ function getVisibleSongs(
   if (sortBy === 'title') {
     visibleSongs.sort(compareSongsByTitle);
   } else {
-    visibleSongs.sort((a, b) => {
-      if (a.songNumber !== b.songNumber) {
-        return a.songNumber - b.songNumber;
-      }
-      return getLanguagePriority(a.language) - getLanguagePriority(b.language);
-    });
+    visibleSongs.sort(compareSongsByLanguageAndNumber);
   }
 
   return visibleSongs;

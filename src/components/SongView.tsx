@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/Database';
 import { getSongs } from '../services/DataService';
-import { getLanguagePriority, songMatchesLanguageFilter, formatKey } from '../utils/SongFormatter';
+import { compareSongsByLanguageAndNumber, songMatchesLanguageFilter, formatKey } from '../utils/SongFormatter';
 import { SongResolver } from '../services/SongResolver';
 import { useWorkflowStore } from '../store/workflowStore';
 import { ReaderHeader } from './reader/ReaderHeader';
@@ -175,12 +175,7 @@ export function SongView() {
     if (libraryLanguage !== 'All') {
        filtered = songs.filter(s => songMatchesLanguageFilter(s.language, libraryLanguage));
     }
-    return filtered.sort((a, b) => {
-      if (a.songNumber !== b.songNumber) {
-        return a.songNumber - b.songNumber;
-      }
-      return getLanguagePriority(a.language) - getLanguagePriority(b.language);
-    });
+    return filtered.sort(compareSongsByLanguageAndNumber);
   }, [isSetlistContext, libraryLanguage, source]);
 
   const setlistItems = useLiveQuery(async () => {
