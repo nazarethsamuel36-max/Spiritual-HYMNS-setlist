@@ -395,8 +395,8 @@ export function SongList() {
         />
       ) : (
         <div className="flex flex-col" style={{ minHeight: '500px' }}>
-          {/* Filter bar — scrolls with the list */}
-          <div className="relative z-20 bg-slate-50/98 backdrop-blur-sm border-b border-transparent flex-shrink-0">
+          {/* Sticky filter bar — stays pinned below the header while songs scroll */}
+          <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur-md border-b border-slate-200/60 flex-shrink-0">
             <div className="px-3 pt-3">
               <FilterTabs />
             </div>
