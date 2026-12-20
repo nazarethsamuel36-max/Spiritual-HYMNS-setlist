@@ -38,11 +38,49 @@ export class ShareService {
     return Array.from(array, (num) => chars[num % chars.length]).join('');
   }
 
+  private static ensureOnline(): void {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new ShareError(
+        'Unable to share offline',
+        'You appear to be offline. Connect to the internet and try again.',
+      );
+    }
+  }
+
+  private static verificationBlockedError(title = 'Share verification blocked'): ShareError {
+    return new ShareError(
+      title,
+      'Could not verify your share request. Please check your internet connection or disable any ad-blocker or privacy extension blocking Cloudflare Turnstile for this site, then try again.',
+    );
+  }
+
+  private static async extractEdgeErrorMessage(error: unknown): Promise<string> {
+    if (!error || typeof error !== 'object') return '';
+    const errObj = error as { message?: string; context?: unknown };
+    const context = errObj.context as { clone?: () => Response; json?: () => Promise<unknown> } | undefined;
+    if (context && typeof context.json === 'function') {
+      try {
+        const res = typeof context.clone === 'function' ? context.clone() : context;
+        if (typeof res.json === 'function') {
+          const body = (await res.json()) as { error?: unknown } | null;
+          if (body && typeof body.error === 'string' && body.error.trim()) {
+            return body.error.trim();
+          }
+        }
+      } catch {
+        // Ignore non-JSON error bodies
+      }
+    }
+    return typeof errObj.message === 'string' ? errObj.message : '';
+  }
+
   private static async createShare(
     type: 'song' | 'version' | 'setlist',
     _title: string,
     payload: UserDataPackage,
   ): Promise<ShareLink> {
+    this.ensureOnline();
+
     const shareId = this.generateShareId();
     const slug = this.generateSlug();
 
@@ -58,60 +96,66 @@ export class ShareService {
       const { getTurnstileToken } = await import('../utils/turnstile');
       turnstileToken = await getTurnstileToken('share');
     } catch (e) {
-      console.warn('[ShareService] Turnstile token acquisition warning:', e);
+      console.warn('[ShareService] Turnstile token acquisition failed:', e);
     }
 
-    // Attempt to invoke the protected share-payload Edge Function first
-    if (turnstileToken) {
-      try {
-        const { data: edgeData, error: edgeError } = await supabase.functions.invoke('share-payload', {
-          body: {
-            turnstile_token: turnstileToken,
-            type,
-            slug,
-            payload,
-          },
-        });
-
-        if (!edgeError && edgeData?.slug) {
-          return {
-            shareId: edgeData.share_id ?? shareId,
-            slug: edgeData.slug,
-          };
-        }
-        if (edgeError) {
-          console.warn('[ShareService] Edge function warning, trying direct RPC fallback:', edgeError);
-        }
-      } catch (err) {
-        console.warn('[ShareService] Edge function invoke error, falling back:', err);
-      }
+    if (!turnstileToken) {
+      this.ensureOnline();
+      throw this.verificationBlockedError('Share verification blocked');
     }
 
-    // Direct RPC fallback
-    const result = await supabase.rpc('create_shared_payload', {
-      p_type: type,
-      p_slug: slug,
-      p_payload: payload,
+    const { data: edgeData, error: edgeError } = await supabase.functions.invoke('share-payload', {
+      body: {
+        turnstile_token: turnstileToken,
+        type,
+        slug,
+        payload,
+      },
     });
 
-    console.log('[ShareService] createShare rpc result', result);
+    if (edgeError) {
+      const serverMessage = await this.extractEdgeErrorMessage(edgeError);
+      console.error('[ShareService] Edge function error:', serverMessage || edgeError);
 
-    const { data, error } = result as {
-      data: { share_id: string; slug: string }[] | { share_id: string; slug: string } | null;
-      error: { message: string } | null;
-    };
+      this.ensureOnline();
+      if (/turnstile|bot/i.test(serverMessage)) {
+        throw this.verificationBlockedError('Share verification failed');
+      }
+      if (/payload too large/i.test(serverMessage)) {
+        throw new ShareError(
+          'Share too large',
+          'This item exceeds the 50KB share limit and cannot be shared as a link.',
+        );
+      }
+      if (/storage limit/i.test(serverMessage)) {
+        throw new ShareError(
+          'Sharing temporarily unavailable',
+          'The shared link storage limit has been reached. Please try again later.',
+        );
+      }
+      if (/failed to fetch|network|send a request/i.test(serverMessage)) {
+        throw new ShareError(
+          'Connection failed',
+          'Could not reach the sharing server. Check your internet connection or ad-blocker and try again.',
+        );
+      }
 
-    if (error) {
-      console.error('[ShareService] createShare error', error);
-      throw new Error(error.message);
+      throw new ShareError(
+        'Failed to create share link',
+        serverMessage || 'An unexpected error occurred while creating the share link.',
+      );
     }
 
-    const row = Array.isArray(data) ? data[0] : data;
-    console.log('[ShareService] createShare row', row);
+    if (!edgeData?.slug) {
+      throw new ShareError(
+        'Failed to create share link',
+        'Unexpected response from the sharing server. Please try again.',
+      );
+    }
 
     return {
-      shareId: row?.share_id ?? shareId,
-      slug: row?.slug ?? slug,
+      shareId: edgeData.share_id ?? shareId,
+      slug: edgeData.slug,
     };
   }
 

@@ -423,9 +423,13 @@ export function SetlistView({ setlistId }: SetlistViewProps) {
                 setShareModalUrl(url);
                 setCopied(result === 'copied');
               }
-            } catch (e: any) {
+            } catch (e: unknown) {
               console.error(e);
-              alert('Failed to share setlist: ' + (e.message || e));
+              if (e instanceof Error && e.name === 'ShareError' && 'title' in e) {
+                alert(`${(e as { title: string }).title}\n\n${e.message}`);
+              } else {
+                alert('Failed to share setlist: ' + (e instanceof Error ? e.message : String(e)));
+              }
             } finally {
               setIsSharing(false);
             }

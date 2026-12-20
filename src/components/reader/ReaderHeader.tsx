@@ -45,6 +45,9 @@ export function ReaderHeader({
   const setSidebarPanel = useWorkflowStore((s) => s.setSidebarPanel);
   const [isPublishLoading, setIsPublishLoading] = useState(false);
   const [isShareLoading, setIsShareLoading] = useState(false);
+  const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
+  const [shareModalTitle, setShareModalTitle] = useState<string>('');
+  const [copied, setCopied] = useState(false);
   const resetTranspose = useWorkflowStore((s) => s.resetTranspose);
 
   useEffect(() => {
@@ -127,14 +130,20 @@ export function ReaderHeader({
       });
 
       if (shareResult === 'copied' || shareResult === 'need-user-gesture') {
-        alert('Shareable link copied to clipboard!');
+        setShareModalTitle(title);
+        setShareModalUrl(url);
+        setCopied(shareResult === 'copied');
       }
 
       setIsMoreOpen(false);
       setIsMobileMenuOpen(false);
     } catch (e: unknown) {
       console.error(e);
-      alert('Failed to generate share link: ' + (e instanceof Error ? e.message : String(e)));
+      if (e instanceof Error && e.name === 'ShareError' && 'title' in e) {
+        alert(`${(e as { title: string }).title}\n\n${e.message}`);
+      } else {
+        alert('Failed to generate share link: ' + (e instanceof Error ? e.message : String(e)));
+      }
     } finally {
       setIsShareLoading(false);
     }
@@ -661,6 +670,74 @@ export function ReaderHeader({
 
         </div>
       </>
+    )}
+
+    {shareModalUrl && (
+      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4">
+        <div className="bg-[var(--color-surface)] rounded-2xl p-5 max-w-sm w-full shadow-2xl border border-slate-200">
+          <h3 className="text-base font-bold text-slate-900">Share Link Ready</h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Anyone with this link can view and import &ldquo;{shareModalTitle}&rdquo;:
+          </p>
+
+          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl my-3">
+            <input
+              type="text"
+              readOnly
+              value={shareModalUrl}
+              className="bg-transparent text-xs text-slate-700 flex-1 outline-none font-mono truncate"
+            />
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(shareModalUrl);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch (e) {
+                  console.error(e);
+                }
+              }}
+              className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 transition-colors shrink-0"
+            >
+              {copied ? 'Copied!' : 'Copy'}
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            {typeof navigator !== 'undefined' && !!navigator.share && (
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.share({
+                      title: shareModalTitle,
+                      text: `Check out "${shareModalTitle}" on Spiritual Hymns`,
+                      url: shareModalUrl,
+                    });
+                    setShareModalUrl(null);
+                  } catch (e: unknown) {
+                    if (!(e instanceof Error && e.name === 'AbortError')) {
+                      await navigator.clipboard.writeText(shareModalUrl);
+                      setCopied(true);
+                    }
+                  }
+                }}
+                className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                </svg>
+                Share to Apps
+              </button>
+            )}
+            <button
+              onClick={() => setShareModalUrl(null)}
+              className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-all active:scale-95"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
     )}
     </>
   );
