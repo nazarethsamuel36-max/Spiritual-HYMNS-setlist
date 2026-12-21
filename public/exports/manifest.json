@@ -1,6 +1,6 @@
 {
-  "version": "1797739023810",
-  "generatedAt": "2026-12-20T03:57:03.810Z",
+  "version": "1797882738814",
+  "generatedAt": "2026-12-21T19:52:18.813Z",
   "songCount": 733,
   "languages": {
     "english": {
@@ -25,5 +25,8 @@
     }
   },
   "exportedBy": "ExportService v2.0 (CDN Manifest Architecture)",
-  "changedSongIds": []
+  "changedSongIds": [
+    730,
+    877
+  ]
 }
