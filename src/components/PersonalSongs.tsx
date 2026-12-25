@@ -173,6 +173,58 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
     }
   };
 
+  // Transform personal songs to SongIndex format
+  const personalSongIndices: SongIndex[] = useMemo(() => {
+    return personalSongs.map((song) => ({
+      id: song.id,
+      songNumber: song.songNumber || 0,
+      title: song.title,
+      artist: song.artist,
+      language: song.language,
+      originalKey: song.originalKey,
+      hashtags: song.hashtags,
+      searchTokens: song.title.toLowerCase(),
+      isPersonal: true,
+      genres: song.genres,
+    }));
+  }, [personalSongs]);
+
+  // Filter songs by language and genre
+  const filteredSongs = useMemo(() => {
+    let list = personalSongIndices;
+
+    if (selectedLanguage !== 'All') {
+      list = list.filter((song) =>
+        songMatchesLanguageFilter(song.language, selectedLanguage)
+      );
+    }
+
+    if (selectedGenres.length > 0) {
+      list = list.filter((song) => {
+        const genres = song.genres || [];
+        return genres.some((g) => selectedGenres.includes(g));
+      });
+    }
+
+    return list;
+  }, [personalSongIndices, selectedLanguage, selectedGenres]);
+
+  // Sort visible songs for default list view
+  const visibleSongs = useMemo(() => {
+    const list = [...filteredSongs];
+    if (sortBy === 'title') {
+      list.sort((a, b) =>
+        formatSongTitle(a.title).localeCompare(formatSongTitle(b.title), 'en', {
+          sensitivity: 'base',
+          numeric: true
+        })
+      );
+    } else {
+      list.sort(compareSongsByLanguageAndNumber);
+    }
+    return list;
+  }, [filteredSongs, sortBy]);
+
   // If in Add Song page mode, render dedicated view
   if (showAddForm) {
     return (
@@ -482,58 +534,6 @@ export function PersonalSongs({ isAddingSong: controlledAdding, onAddingSongChan
       </div>
     );
   }
-
-  // Transform personal songs to SongIndex format
-  const personalSongIndices: SongIndex[] = useMemo(() => {
-    return personalSongs.map((song) => ({
-      id: song.id,
-      songNumber: song.songNumber || 0,
-      title: song.title,
-      artist: song.artist,
-      language: song.language,
-      originalKey: song.originalKey,
-      hashtags: song.hashtags,
-      searchTokens: song.title.toLowerCase(),
-      isPersonal: true,
-      genres: song.genres,
-    }));
-  }, [personalSongs]);
-
-  // Filter songs by language and genre
-  const filteredSongs = useMemo(() => {
-    let list = personalSongIndices;
-
-    if (selectedLanguage !== 'All') {
-      list = list.filter((song) =>
-        songMatchesLanguageFilter(song.language, selectedLanguage)
-      );
-    }
-
-    if (selectedGenres.length > 0) {
-      list = list.filter((song) => {
-        const genres = song.genres || [];
-        return genres.some((g) => selectedGenres.includes(g));
-      });
-    }
-
-    return list;
-  }, [personalSongIndices, selectedLanguage, selectedGenres]);
-
-  // Sort visible songs for default list view
-  const visibleSongs = useMemo(() => {
-    const list = [...filteredSongs];
-    if (sortBy === 'title') {
-      list.sort((a, b) =>
-        formatSongTitle(a.title).localeCompare(formatSongTitle(b.title), 'en', {
-          sensitivity: 'base',
-          numeric: true
-        })
-      );
-    } else {
-      list.sort(compareSongsByLanguageAndNumber);
-    }
-    return list;
-  }, [filteredSongs, sortBy]);
 
   return (
     <div className="w-full">
