@@ -49,12 +49,14 @@ export function ReaderHeader({
   const [shareModalTitle, setShareModalTitle] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const resetTranspose = useWorkflowStore((s) => s.resetTranspose);
+  const showSharingUi = false;
 
   useEffect(() => {
+    if (!showSharingUi) return;
     import('../../utils/turnstile').then(({ prewarmTurnstileToken }) => {
       void prewarmTurnstileToken('share');
     }).catch(() => {});
-  }, []);
+  }, [showSharingUi]);
 
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [moreTab, setMoreTab] = useState<'main' | 'setlist' | 'versions'>('main');
@@ -343,19 +345,21 @@ export function ReaderHeader({
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
                             </svg>
                           </button>
-                          <button
-                            onClick={handleShare}
-                            disabled={isShareLoading}
-                            className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors flex items-center justify-between disabled:opacity-60"
-                          >
-                            <span>{isShareLoading ? 'Generating link...' : 'Share Song'}</span>
-                            {isShareLoading && (
-                              <svg className="w-3.5 h-3.5 animate-spin text-slate-500" viewBox="0 0 24 24" fill="none">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                              </svg>
-                            )}
-                          </button>
+                          {showSharingUi && (
+                            <button
+                              onClick={handleShare}
+                              disabled={isShareLoading}
+                              className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors flex items-center justify-between disabled:opacity-60"
+                            >
+                              <span>{isShareLoading ? 'Generating link...' : 'Share Song'}</span>
+                              {isShareLoading && (
+                                <svg className="w-3.5 h-3.5 animate-spin text-slate-500" viewBox="0 0 24 24" fill="none">
+                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                                </svg>
+                              )}
+                            </button>
+                          )}
                           {mode !== 'edit' && (
                             <button
                               onClick={() => { onModeChange('edit'); setIsMoreOpen(false); }}
@@ -543,19 +547,21 @@ export function ReaderHeader({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
                 </svg>
               </button>
-              <button
-                onClick={handleShare}
-                disabled={isShareLoading}
-                className="w-full flex items-center justify-between px-2 py-2.5 hover:bg-slate-50 rounded-lg transition-colors disabled:opacity-60"
-              >
-                <span className="text-sm font-semibold text-slate-700">{isShareLoading ? 'Generating link...' : 'Share'}</span>
-                {isShareLoading && (
-                  <svg className="w-3.5 h-3.5 animate-spin text-slate-500" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                  </svg>
-                )}
-              </button>
+              {showSharingUi && (
+                <button
+                  onClick={handleShare}
+                  disabled={isShareLoading}
+                  className="w-full flex items-center justify-between px-2 py-2.5 hover:bg-slate-50 rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <span className="text-sm font-semibold text-slate-700">{isShareLoading ? 'Generating link...' : 'Share'}</span>
+                  {isShareLoading && (
+                    <svg className="w-3.5 h-3.5 animate-spin text-slate-500" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                    </svg>
+                  )}
+                </button>
+              )}
               {mode !== 'edit' && (
                 <button onClick={() => { onModeChange('edit'); setIsMobileMenuOpen(false); setMobileTab('main'); }} className="w-full text-left px-2 py-2.5 hover:bg-slate-50 rounded-lg transition-colors">
                   <span className="text-sm font-semibold text-slate-700">Edit Song</span>

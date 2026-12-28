@@ -292,12 +292,14 @@ export function SetlistView({ setlistId }: SetlistViewProps) {
   const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const closeSetlist = useWorkflowStore((s) => s.closeSetlist);
+  const showSharingUi = false;
 
   useEffect(() => {
+    if (!showSharingUi) return;
     import('../utils/turnstile').then(({ prewarmTurnstileToken }) => {
       void prewarmTurnstileToken('share');
     }).catch(() => {});
-  }, []);
+  }, [showSharingUi]);
 
   const setlist = useLiveQuery(async () => {
     const local = await db.setlists.get(setlistId);
@@ -407,49 +409,51 @@ export function SetlistView({ setlistId }: SetlistViewProps) {
           <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tighter uppercase truncate">{setlist.title}</h2>
         </div>
 
-        <button
-          onClick={async () => {
-            if (isSharing) return;
-            setIsSharing(true);
-            try {
-              const link = await ShareService.shareSetlist(setlist);
-              const url = `${window.location.origin}/s/${encodeURIComponent(link.slug)}`;
-              const result = await shareContent({
-                title: setlist.title,
-                text: `Worship Setlist: ${setlist.title}`,
-                url,
-              });
-              if (result === 'need-user-gesture' || result === 'copied') {
-                setShareModalUrl(url);
-                setCopied(result === 'copied');
+        {showSharingUi && (
+          <button
+            onClick={async () => {
+              if (isSharing) return;
+              setIsSharing(true);
+              try {
+                const link = await ShareService.shareSetlist(setlist);
+                const url = `${window.location.origin}/s/${encodeURIComponent(link.slug)}`;
+                const result = await shareContent({
+                  title: setlist.title,
+                  text: `Worship Setlist: ${setlist.title}`,
+                  url,
+                });
+                if (result === 'need-user-gesture' || result === 'copied') {
+                  setShareModalUrl(url);
+                  setCopied(result === 'copied');
+                }
+              } catch (e: unknown) {
+                console.error(e);
+                if (e instanceof Error && e.name === 'ShareError' && 'title' in e) {
+                  alert(`${(e as { title: string }).title}\n\n${e.message}`);
+                } else {
+                  alert('Failed to share setlist: ' + (e instanceof Error ? e.message : String(e)));
+                }
+              } finally {
+                setIsSharing(false);
               }
-            } catch (e: unknown) {
-              console.error(e);
-              if (e instanceof Error && e.name === 'ShareError' && 'title' in e) {
-                alert(`${(e as { title: string }).title}\n\n${e.message}`);
-              } else {
-                alert('Failed to share setlist: ' + (e instanceof Error ? e.message : String(e)));
-              }
-            } finally {
-              setIsSharing(false);
-            }
-          }}
-          disabled={isSharing}
-          className="flex items-center justify-center w-9 h-9 shrink-0 rounded-xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-75 transition-all shadow-md active:scale-95"
-          title="Share Setlist"
-          aria-label="Share Setlist"
-        >
-          {isSharing ? (
-            <svg className="w-4 h-4 animate-spin text-white" viewBox="0 0 24 24" fill="none">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-            </svg>
-          ) : (
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
-            </svg>
-          )}
-        </button>
+            }}
+            disabled={isSharing}
+            className="flex items-center justify-center w-9 h-9 shrink-0 rounded-xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-75 transition-all shadow-md active:scale-95"
+            title="Share Setlist"
+            aria-label="Share Setlist"
+          >
+            {isSharing ? (
+              <svg className="w-4 h-4 animate-spin text-white" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+              </svg>
+            )}
+          </button>
+        )}
       </div>
 
       {/* Add Song Search */}
