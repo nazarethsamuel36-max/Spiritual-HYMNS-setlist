@@ -7,6 +7,7 @@ import { formatSongTitle } from '../utils/SongFormatter';
 import { useWorkflowStore } from '../store/workflowStore';
 import { ShareService } from '../services/ShareService';
 import { shareContent } from '../utils/shareUtils';
+import { SearchBar } from './shared/SearchBar';
 
 import {
   DndContext,
@@ -458,14 +459,11 @@ export function SetlistView({ setlistId }: SetlistViewProps) {
 
       {/* Add Song Search */}
       <div className="relative mb-4">
-        <input
-          type="text"
-          placeholder="Search songs to add..."
-          className="w-full pl-11 pr-4 py-3.5 rounded-xl border-2 border-slate-100 bg-slate-50/50 focus:outline-none focus:border-[var(--color-brand)] focus:bg-[var(--color-surface)] transition-all text-sm font-bold text-[var(--color-text)]"
+        <SearchBar
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
+          placeholder="Search songs to add..."
         />
-        <svg className="w-5 h-5 absolute left-3.5 top-3.5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0" /></svg>
 
         {search.trim() && (
           <div className="absolute top-full left-0 right-0 mt-2 bg-[var(--color-surface)] rounded-xl shadow-2xl border border-slate-200 z-[100] max-h-72 overflow-y-auto">
@@ -487,7 +485,9 @@ export function SetlistView({ setlistId }: SetlistViewProps) {
                     <span className="text-[9px] font-bold px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full">PERSONAL</span>
                   )}
                 </div>
-                <div className="text-[var(--color-brand)] font-black text-[10px] uppercase">Add</div>
+                <svg className="w-4 h-4 text-[var(--color-brand)] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-label="Add to setlist">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
+                </svg>
               </button>
             ))}
           </div>
