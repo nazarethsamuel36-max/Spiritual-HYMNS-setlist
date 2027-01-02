@@ -4,24 +4,25 @@ import type { SearchDocument } from './SearchDocumentBuilder';
 import { buildLyricsDocuments, type LyricsDocument } from './LyricsDocumentBuilder';
 import { SearchRanker } from './SearchRanker';
 import { canonicalizeQuery, canonicalizeForIndex } from '../search/HindiMarathiDictionary';
+import { isIndicOrNonEnglish, toPhoneticSkeleton } from '../search/PhoneticNormalizer';
+import { containsDevanagari, transliterateDevanagari } from '../search/DevanagariTransliterator';
 
 /**
- * Normalize a user search query:
- * 1. Lowercase
- * 2. Map any worship variant to canonical form
- * Returns the normalized query string.
+ * Normalize a user search query without destructive Levenshtein rewriting:
+ * 1. Lowercase and strip edge punctuation
+ * 2. Map exact romanization variants to canonical form
  */
 function normalizeSearchQuery(query: string): string {
-  return canonicalizeQuery(query);
+  return canonicalizeForIndex(query);
 }
 
 export class PersonalSearchEngine {
   // Title Search Index for Personal Songs
   private static titleMiniSearch = new MiniSearch<SearchDocument>({
-    fields: ['title', 'transliteratedTitle', 'artistSearch'],
+    fields: ['title', 'transliteratedTitle', 'artistSearch', 'phoneticTitle'],
     storeFields: ['id', 'title', 'artist', 'songNumber', 'language', 'transliteratedTitle', 'genres'],
     searchOptions: {
-      boost: { title: 3, transliteratedTitle: 3, artistSearch: 1.2 },
+      boost: { title: 3, transliteratedTitle: 3, artistSearch: 1.2, phoneticTitle: 0.8 },
       fuzzy: 0.2,
       prefix: true
     }
@@ -29,12 +30,12 @@ export class PersonalSearchEngine {
 
   // Lyrics Search Index for Personal Songs
   private static lyricsMiniSearch = new MiniSearch<LyricsDocument>({
-    fields: ['lyricsSearch'],
+    fields: ['lyricsSearch', 'phoneticSearch'],
     storeFields: ['id', 'songNumber', 'title', 'language'],
     searchOptions: {
-      boost: { lyricsSearch: 1 },
+      boost: { lyricsSearch: 2, phoneticSearch: 0.6 },
       combineWith: 'AND',
-      fuzzy: 0.15,
+      fuzzy: 0.2,
       prefix: true
     }
   });
@@ -60,7 +61,13 @@ export class PersonalSearchEngine {
 
     // 1. Build SearchDocuments for title search
     const searchDocs: SearchDocument[] = songs.map((song) => {
-      const canonicalTitle = canonicalizeForIndex(song.title);
+      const baseTitle = containsDevanagari(song.title)
+        ? transliterateDevanagari(song.title)
+        : song.title;
+      const canonicalTitle = canonicalizeForIndex(baseTitle);
+      const phoneticTitle = isIndicOrNonEnglish(song.language)
+        ? toPhoneticSkeleton(canonicalTitle)
+        : undefined;
       return {
         id: song.id,
         title: song.title,
@@ -68,6 +75,7 @@ export class PersonalSearchEngine {
         songNumber: song.songNumber || 0,
         language: song.language,
         transliteratedTitle: canonicalTitle,
+        phoneticTitle,
         genres: song.genres || [],
         artistSearch: song.artist ? song.artist.toLowerCase() : '',
       };
@@ -91,34 +99,21 @@ export class PersonalSearchEngine {
     this.isIndexed = true;
   }
 
-  /**
-   * Search personal songs with category-tier ranking and limit
-   */
-  static searchWithLimit(
-    songs: SongIndex[],
-    query: string,
-    limit: number = 100
-  ): (SongIndex & { score: number; matchType: 'title' | 'lyrics' | 'both'; lyricsSnippet?: string })[] {
-    if (!query.trim() || !this.isIndexed) {
-      return [];
-    }
-
-    const normalizedQuery = normalizeSearchQuery(query);
-
-    // 1. Title MiniSearch candidate retrieval
+  private static runMiniSearch(normalizedQuery: string, isEnglishOnly: boolean = false): { titleResults: any[]; lyricsResults: any[]; queryWordCount: number } {
     let titleResults: any[] = [];
     try {
-      titleResults = this.titleMiniSearch.search(normalizedQuery);
+      titleResults = this.titleMiniSearch.search(normalizedQuery, {
+        fields: ['title', 'transliteratedTitle', 'artistSearch'],
+      });
     } catch (err) {
       console.warn('[PersonalSearchEngine] Title MiniSearch threw:', err);
     }
 
-    // 2. Lyrics MiniSearch candidate retrieval
     let lyricsResults: any[] = [];
-    const queryWordCount = normalizedQuery.trim().split(/\s+/).length;
+    const queryWordCount = normalizedQuery.trim().split(/\s+/).filter(Boolean).length;
     const lyricsSearchOptions = queryWordCount >= 3
-      ? { combineWith: 'AND' as const, fuzzy: false, prefix: false }
-      : { combineWith: 'AND' as const, fuzzy: 0.15, prefix: true };
+      ? { fields: ['lyricsSearch'], combineWith: 'AND' as const, fuzzy: false, prefix: false }
+      : { fields: ['lyricsSearch'], combineWith: 'AND' as const, fuzzy: 0.2, prefix: true };
 
     try {
       lyricsResults = this.lyricsMiniSearch.search(normalizedQuery, lyricsSearchOptions);
@@ -126,17 +121,97 @@ export class PersonalSearchEngine {
       console.warn('[PersonalSearchEngine] Lyrics MiniSearch threw:', err);
     }
 
-    // 3. Filter candidates to songs in the currently active filter set
+    if (!isEnglishOnly) {
+      const phoneticQuery = toPhoneticSkeleton(normalizedQuery);
+      if (phoneticQuery) {
+        try {
+          const phoneticTitles = this.titleMiniSearch.search(phoneticQuery, {
+            fields: ['phoneticTitle'],
+            boost: { phoneticTitle: 0.5 },
+            fuzzy: false,
+            prefix: true,
+          });
+          const seenTitleIds = new Set(titleResults.map(r => r.id));
+          for (const res of phoneticTitles) {
+            if (!seenTitleIds.has(res.id)) {
+              titleResults.push({ ...res, score: res.score * 0.4 });
+              seenTitleIds.add(res.id);
+            }
+          }
+        } catch (err) {
+          console.warn('[PersonalSearchEngine] Phonetic Title MiniSearch threw:', err);
+        }
+
+        try {
+          const phoneticLyrics = this.lyricsMiniSearch.search(phoneticQuery, {
+            fields: ['phoneticSearch'],
+            boost: { phoneticSearch: 0.5 },
+            combineWith: 'AND',
+            fuzzy: false,
+            prefix: queryWordCount < 3,
+          });
+          const seenLyricsIds = new Set(lyricsResults.map(r => r.id));
+          for (const res of phoneticLyrics) {
+            if (!seenLyricsIds.has(res.id)) {
+              lyricsResults.push({ ...res, score: res.score * 0.4 });
+              seenLyricsIds.add(res.id);
+            }
+          }
+        } catch (err) {
+          console.warn('[PersonalSearchEngine] Phonetic Lyrics MiniSearch threw:', err);
+        }
+      }
+    }
+
+    return { titleResults, lyricsResults, queryWordCount };
+  }
+
+  /**
+   * Search personal songs with category-tier ranking and limit
+   */
+  static searchWithLimit(
+    songs: SongIndex[],
+    query: string,
+    limit: number = 100,
+    languageFilter?: string
+  ): (SongIndex & { score: number; matchType: 'title' | 'lyrics' | 'both'; lyricsSnippet?: string })[] {
+    if (!query.trim() || !this.isIndexed) {
+      return [];
+    }
+
+    const isEnglishOnly = languageFilter?.trim().toLowerCase() === 'english';
+
+    // 1. Primary pass: exact dictionary variant mapping + MiniSearch built-in fuzzy + phonetic skeleton
+    let effectiveQuery = normalizeSearchQuery(query);
+    let { titleResults, lyricsResults, queryWordCount } = this.runMiniSearch(effectiveQuery, isEnglishOnly);
+
+    // 2. Filter candidates to songs in the currently active filter set
     const validIds = new Set(songs.map((s) => s.id));
     const songMap = new Map(songs.map((s) => [s.id, s]));
 
-    const titleCandidates = titleResults
+    let titleCandidates = titleResults
       .filter((res) => validIds.has(res.id as any))
       .map((res) => ({ id: res.id as number, score: res.score, matchType: 'title' as const }));
 
-    const lyricsCandidates = lyricsResults
+    let lyricsCandidates = lyricsResults
       .filter((res) => validIds.has(res.id as any))
       .map((res) => ({ id: res.id as number, score: res.score, matchType: 'lyrics' as const }));
+
+    // 3. Fallback pass: if 0 results and not strictly English pill, try Levenshtein typo correction
+    if (titleCandidates.length === 0 && lyricsCandidates.length === 0 && !isEnglishOnly) {
+      const fallbackQuery = canonicalizeQuery(query);
+      if (fallbackQuery && fallbackQuery !== effectiveQuery) {
+        effectiveQuery = fallbackQuery;
+        const fallbackRes = this.runMiniSearch(effectiveQuery, isEnglishOnly);
+        queryWordCount = fallbackRes.queryWordCount;
+        titleCandidates = fallbackRes.titleResults
+          .filter((res) => validIds.has(res.id as any))
+          .map((res) => ({ id: res.id as number, score: res.score, matchType: 'title' as const }));
+        lyricsCandidates = fallbackRes.lyricsResults
+          .filter((res) => validIds.has(res.id as any))
+          .map((res) => ({ id: res.id as number, score: res.score, matchType: 'lyrics' as const }));
+      }
+    }
 
     // 4. Apply ranking via SearchRanker
     const rankedCandidates = SearchRanker.rankCandidates(
@@ -145,7 +220,7 @@ export class PersonalSearchEngine {
       this.searchDocCache,
       this.lyricsDocCache,
       query,
-      normalizedQuery,
+      effectiveQuery,
       limit,
       queryWordCount
     );

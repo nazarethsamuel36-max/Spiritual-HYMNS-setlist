@@ -10,6 +10,7 @@ export interface LyricsDocument {
   title: string;
   language?: string;
   lyricsSearch: string;
+  phoneticSearch?: string;
 }
 
 /**
@@ -23,21 +24,22 @@ function extractPlainLyrics(song: SongDetail): string {
   }
 
   // Otherwise, extract from sections
-  if (!song.sections || song.sections.length === 0) {
-    return '';
-  }
-
-  const lines: string[] = [];
-  
-  for (const section of song.sections) {
-    for (const line of section.lines) {
-      if (line.text) {
-        lines.push(line.text);
+  if (song.sections && song.sections.length > 0) {
+    const lines: string[] = [];
+    for (const section of song.sections) {
+      for (const line of section.lines) {
+        if (line.text) {
+          lines.push(line.text);
+        }
       }
+    }
+    if (lines.length > 0) {
+      return lines.join('\n');
     }
   }
 
-  return lines.join('\n');
+  // Fallback to raw chords markup if lyrics/sections are empty
+  return song.chords || '';
 }
 
 /**
@@ -68,6 +70,8 @@ function cleanLyricsForSearch(lyrics: string): string {
 }
 
 import { canonicalizeForIndex } from '../search/HindiMarathiDictionary';
+import { containsDevanagari, transliterateDevanagari } from '../search/DevanagariTransliterator';
+import { isIndicOrNonEnglish, toPhoneticSkeleton } from '../search/PhoneticNormalizer';
 
 /**
  * Build a LyricsDocument from a SongDetail
@@ -87,14 +91,32 @@ export function buildLyricsDocument(song: SongDetail): LyricsDocument | null {
 
   // Canonicalize the lyrics text so spelling variations match query normalization
   // Uses the fast (no Levenshtein) variant — safe on large text bodies
-  const canonicalLyricsSearch = canonicalizeForIndex(cleanLyrics);
+  const canonicalLyrics = canonicalizeForIndex(cleanLyrics);
+
+  // If lyrics contain Devanagari (Hindi/Marathi), also index Romanized words
+  // so English/Roman queries match Hindi/Marathi lyrics.
+  let lyricsSearch = canonicalLyrics;
+  let romanizedForPhonetic = '';
+  if (containsDevanagari(cleanLyrics)) {
+    romanizedForPhonetic = canonicalizeForIndex(transliterateDevanagari(cleanLyrics));
+    if (romanizedForPhonetic) {
+      lyricsSearch = `${canonicalLyrics} ${romanizedForPhonetic}`;
+    }
+  } else if (isIndicOrNonEnglish(song.language)) {
+    romanizedForPhonetic = canonicalLyrics;
+  }
+
+  const phoneticSearch = romanizedForPhonetic && isIndicOrNonEnglish(song.language)
+    ? toPhoneticSkeleton(romanizedForPhonetic)
+    : undefined;
 
   return {
     id: song.id,
     songNumber: song.songNumber,
     title: song.title,
     language: song.language,
-    lyricsSearch: canonicalLyricsSearch
+    lyricsSearch,
+    phoneticSearch
   };
 }
 

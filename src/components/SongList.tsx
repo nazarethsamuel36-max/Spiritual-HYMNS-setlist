@@ -496,7 +496,7 @@ function SearchResults({ query, songs, selectedLanguage, activeSongId, onSelectS
   const results = useMemo(() => {
     // songs is already filtered by language AND genre via getVisibleSongs
     try {
-      return SearchEngine.searchWithLimit(songs, query, 100);
+      return SearchEngine.searchWithLimit(songs, query, 100, selectedLanguage);
     } catch (err) {
       console.warn('[Search] Search error suppressed:', err);
       return [];

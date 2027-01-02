@@ -50,6 +50,7 @@ export interface SearchDocument {
   songNumber: number;
   language?: string;
   transliteratedTitle?: string;
+  phoneticTitle?: string;
   genres?: string[];
   artistSearch: string;
 }
@@ -192,6 +193,8 @@ function buildArtistSearch(artist: string | undefined, language?: string): strin
 }
 
 import { canonicalizeForIndex } from '../search/HindiMarathiDictionary';
+import { transliterateDevanagari, containsDevanagari as hasDevanagari } from '../search/DevanagariTransliterator';
+import { isIndicOrNonEnglish, toPhoneticSkeleton } from '../search/PhoneticNormalizer';
 
 /**
  * Build a SearchDocument from a SongIndex
@@ -252,9 +255,19 @@ export async function buildSearchDocument(song: SongIndex): Promise<SearchDocume
     }
   }
   
+  // Fallback: if song isn't in Search_1.0.json and title has Devanagari, transliterate on the fly
+  if (!transliteratedTitle && hasDevanagari(song.title)) {
+    transliteratedTitle = transliterateDevanagari(song.title);
+  }
+
   // Canonicalize the transliterated title so spelling variants in indices match query variants
   const canonicalTransliteratedTitle = transliteratedTitle 
     ? canonicalizeForIndex(transliteratedTitle) 
+    : undefined;
+
+  const phoneticSource = canonicalTransliteratedTitle || (isIndicOrNonEnglish(song.language) ? (normalizedTitle || song.title) : '');
+  const phoneticTitle = phoneticSource && isIndicOrNonEnglish(song.language)
+    ? toPhoneticSkeleton(phoneticSource)
     : undefined;
   
   return {
@@ -264,6 +277,7 @@ export async function buildSearchDocument(song: SongIndex): Promise<SearchDocume
     songNumber: song.songNumber,
     language: song.language,
     transliteratedTitle: canonicalTransliteratedTitle,
+    phoneticTitle,
     genres,
     artistSearch: buildArtistSearch(song.artist, song.language),
   };

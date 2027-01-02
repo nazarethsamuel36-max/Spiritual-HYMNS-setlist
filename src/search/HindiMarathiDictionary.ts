@@ -26,8 +26,8 @@ export const HINDI_MARATHI_ROMANIZATION: Record<string, string[]> = {
   // GOD NAMES & TITLES
   // ══════════════════════════════════════════════════════
 
-  // येशु (Yeshu - Jesus)
-  'yeshu': ['yesu', 'yeshoo', 'yeesu', 'yesh', 'yezu', 'jezu', 'jeshu', 'ieshu'],
+  // येशु / यीशु (Yeshu / Yishu - Jesus)
+  'yeshu': ['yesu', 'yeshoo', 'yeesu', 'yesh', 'yezu', 'jezu', 'jeshu', 'ieshu', 'yishu', 'yishoo', 'ishu'],
 
   // यहोवा (Yahova - Jehovah)
   'yahova': ['yehova', 'jehova', 'yehovah', 'yahovah', 'jehovah', 'yahweh', 'yahveh'],
@@ -272,7 +272,7 @@ export function getLevenshteinDistance(a: string, b: string): number {
  */
 function findClosestTypoMatch(token: string): string | null {
   const term = token.toLowerCase();
-  if (term.length < 4) return null; // Ignore tiny words for typo correction to avoid false matches
+  if (term.length < 6) return null; // Ignore short words (< 6 chars) to prevent false-positive collisions (e.g. "nara" -> "nama")
   
   let bestMatch: string | null = null;
   let bestDistance = Infinity;
@@ -313,7 +313,8 @@ function findClosestTypoMatch(token: string): string | null {
  * Use ONLY for short user queries — NOT for indexing large lyric text.
  */
 export function canonicalizeToken(token: string): string {
-  const cleanToken = token.toLowerCase();
+  const cleanToken = token.toLowerCase().replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
+  if (!cleanToken) return '';
   
   // 1. Direct dictionary match
   const directMatch = REVERSE_MAP.get(cleanToken);
@@ -334,7 +335,8 @@ export function canonicalizeToken(token: string): string {
  * Use during indexing of large text (lyrics, titles) to avoid O(n*dict) slowdown.
  */
 export function canonicalizeTokenFast(token: string): string {
-  const cleanToken = token.toLowerCase();
+  const cleanToken = token.toLowerCase().replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
+  if (!cleanToken) return '';
   return REVERSE_MAP.get(cleanToken) ?? cleanToken;
 }
 
